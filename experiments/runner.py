@@ -18,7 +18,7 @@ from typing import Any, Dict, Optional
 import torch
 import yaml
 
-from data.download import generate_synthetic
+from data.download import generate_synthetic, generate_criteo_format
 from data.graph_builder import GraphBuilder
 from eval.evaluator import Evaluator
 from train.trainer import Trainer
@@ -122,6 +122,11 @@ class ExperimentRunner:
                 n_audiences=data_cfg.get("n_audiences", 5000),
                 n_placements=data_cfg.get("n_placements", 200),
                 n_interactions=data_cfg.get("n_interactions", 50000),
+                seed=self.config.get("seed", 42),
+            )
+        elif dataset == "criteo":
+            data_root = generate_criteo_format(
+                n_rows=data_cfg.get("n_rows", 100000),
                 seed=self.config.get("seed", 42),
             )
         else:
