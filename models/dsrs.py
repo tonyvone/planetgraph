@@ -149,8 +149,9 @@ class DSRSModule(nn.Module):
             for mp in range(M):
                 if m != mp:
                     # KL(q^m || q^{m'})
-                    log_q_m = (assignments[m] + 1e-8).log()
-                    kl = F.kl_div(log_q_m, assignments[mp], reduction="batchmean")
+                    q_m = assignments[m].clamp(min=1e-8)
+                    q_mp = assignments[mp].clamp(min=1e-8)
+                    kl = F.kl_div(q_m.log(), q_mp, reduction="batchmean")
                     loss = loss + kl
                     count += 1
         return loss / max(count, 1)
@@ -162,11 +163,14 @@ class DSRSModule(nn.Module):
 
         Encourages all concept codes to be used roughly equally.
         """
-        # Average assignment across all nodes and modalities
-        avg_q = torch.stack(assignments, dim=0).mean(dim=0).mean(dim=0)  # (C,)
+        # Average assignment across all nodes and modalities (handles different sizes)
+        avg_q = torch.cat([a.mean(dim=0, keepdim=True) for a in assignments], dim=0).mean(dim=0)  # (C,)
+        # Normalize to ensure it sums to 1
+        avg_q = avg_q / (avg_q.sum() + 1e-8)
         uniform = torch.ones_like(avg_q) / self.n_concepts
-        log_avg = (avg_q + 1e-8).log()
-        return F.kl_div(log_avg, uniform, reduction="sum")
+        # KL(avg_q || uniform) = Σ avg_q * log(avg_q / uniform)
+        log_ratio = (avg_q.clamp(min=1e-8) / uniform).log()
+        return (avg_q * log_ratio).sum()
 
     def graph_contrastive_loss(
         self,

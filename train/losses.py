@@ -73,23 +73,31 @@ class TotalLoss(nn.Module):
         total = l_rank
 
         # DSRS losses
+        # dsrs_outputs is (per_type_assignments, per_type_reconstructions)
+        # where each is a list of per-node-type lists of per-modality tensors
         if dsrs_module is not None and dsrs_outputs is not None:
-            assignments, reconstructions = dsrs_outputs
+            per_type_assignments, per_type_reconstructions = dsrs_outputs
 
-            # L_align: Cross-modal alignment
-            l_align = dsrs_module.alignment_loss(assignments)
+            # L_align: Cross-modal alignment (averaged across node types)
+            align_losses = []
+            for type_assignments in per_type_assignments:
+                align_losses.append(dsrs_module.alignment_loss(type_assignments))
+            l_align = torch.stack(align_losses).mean()
             losses["align"] = l_align
             total = total + self.lambda_align * l_align
 
-            # L_codebook: Codebook regularization
-            l_codebook = dsrs_module.codebook_regularization(assignments)
+            # L_codebook: Codebook regularization (across all assignments)
+            all_assignments = []
+            for type_assignments in per_type_assignments:
+                all_assignments.extend(type_assignments)
+            l_codebook = dsrs_module.codebook_regularization(all_assignments)
             losses["codebook"] = l_codebook
             total = total + self.lambda_codebook * l_codebook
 
-            # L_graph: Graph contrastive loss
-            if edge_index is not None:
+            # L_graph: Graph contrastive loss (on first node type's reconstructions)
+            if edge_index is not None and len(per_type_reconstructions) > 0:
                 l_graph = dsrs_module.graph_contrastive_loss(
-                    reconstructions, edge_index
+                    per_type_reconstructions[0], edge_index
                 )
                 losses["graph"] = l_graph
                 total = total + self.lambda_graph * l_graph

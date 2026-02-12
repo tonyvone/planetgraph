@@ -1,0 +1,38 @@
+# Medium configuration for ablation study
+name: medium_experiment
+
+seed: 42
+device: auto
+
+data:
+  dataset: synthetic
+  n_creatives: 500
+  n_audiences: 2000
+  n_placements: 100
+  n_interactions: 20000
+  train_ratio: 0.7
+  val_ratio: 0.15
+  similarity_top_k: 5
+
+model:
+  type: mgfm
+  embed_dim: 128
+  n_layers: 2
+  n_experts: 4
+  n_concepts: 256
+  temperature: 0.07
+  expert_hidden_dim: 256
+  use_edg: true
+  use_dsrs: true
+
+training:
+  epochs: 15
+  batch_size: 512
+  lr: 0.001
+  weight_decay: 0.0001
+  patience: 7
+  grad_clip: 1.0
+  lambda_align: 0.1
+  lambda_graph: 0.1
+  lambda_codebook: 0.01
+  lambda_gate: 0.01

@@ -62,15 +62,26 @@ class Evaluator:
                 else:
                     self.node_features[ntype] = [x]
 
-        edges = []
-        for edge_type in self.graph_data.edge_types:
-            ei = self.graph_data[edge_type].edge_index
-            if ei.size(1) > 0:
-                edges.append(ei)
-        if edges:
-            self.edge_index = torch.cat(edges, dim=1).to(self.device)
-        else:
-            self.edge_index = torch.zeros((2, 0), dtype=torch.long, device=self.device)
+        # Build per-node-type edge indices
+        self.edge_indices = {}
+        for ntype in ["creative", "audience", "placement"]:
+            if ntype not in self.graph_data.node_types:
+                continue
+            n_nodes = self.graph_data[ntype].num_nodes
+            within_edges = []
+            for edge_type in self.graph_data.edge_types:
+                src_type, _, dst_type = edge_type
+                if src_type == ntype and dst_type == ntype:
+                    ei = self.graph_data[edge_type].edge_index
+                    if ei.size(1) > 0:
+                        within_edges.append(ei)
+            if within_edges:
+                self.edge_indices[ntype] = torch.cat(
+                    within_edges, dim=1
+                ).to(self.device)
+            else:
+                idx = torch.arange(n_nodes, dtype=torch.long)
+                self.edge_indices[ntype] = torch.stack([idx, idx]).to(self.device)
 
     @torch.no_grad()
     def evaluate_ranking(
@@ -100,11 +111,11 @@ class Evaluator:
 
             if self.model_type in ("mgfm",):
                 preds, _ = self.model(
-                    self.node_features, self.edge_index, c_ids, a_ids, p_ids
+                    self.node_features, self.edge_indices, c_ids, a_ids, p_ids
                 )
             elif self.model_type == "gnn_baseline":
                 preds, _ = self.model(
-                    self.node_features, self.edge_index, c_ids, a_ids, p_ids
+                    self.node_features, self.edge_indices, c_ids, a_ids, p_ids
                 )
             else:
                 c_feats = self.graph_data["creative"].x[c_ids].to(self.device)
@@ -185,7 +196,7 @@ class Evaluator:
 
             if self.model_type in ("mgfm", "gnn_baseline"):
                 preds, _ = self.model(
-                    self.node_features, self.edge_index, c_ids, a_ids, p_ids
+                    self.node_features, self.edge_indices, c_ids, a_ids, p_ids
                 )
             else:
                 c_feats = self.graph_data["creative"].x[c_ids].to(self.device)
@@ -225,7 +236,9 @@ class Evaluator:
         ]
 
         if self.model.use_edg:
-            h_modalities = self.model.edg(h_modalities, self.edge_index)
+            creative_ei = self.edge_indices.get("creative")
+            if creative_ei is not None and creative_ei.size(1) > 0:
+                h_modalities = self.model.edg(h_modalities, creative_ei)
 
         assignments = self.model.dsrs.get_concept_assignments(h_modalities)  # (N, M)
         codebook = self.model.dsrs.codebook().detach().cpu().numpy()

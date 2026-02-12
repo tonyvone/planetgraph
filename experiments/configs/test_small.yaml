@@ -1,0 +1,38 @@
+# Small test configuration for fast iteration
+name: test_run
+
+seed: 42
+device: auto
+
+data:
+  dataset: synthetic
+  n_creatives: 200
+  n_audiences: 500
+  n_placements: 50
+  n_interactions: 5000
+  train_ratio: 0.7
+  val_ratio: 0.15
+  similarity_top_k: 5
+
+model:
+  type: mgfm
+  embed_dim: 64
+  n_layers: 2
+  n_experts: 2
+  n_concepts: 64
+  temperature: 0.07
+  expert_hidden_dim: 128
+  use_edg: true
+  use_dsrs: true
+
+training:
+  epochs: 5
+  batch_size: 256
+  lr: 0.001
+  weight_decay: 0.0001
+  patience: 5
+  grad_clip: 1.0
+  lambda_align: 0.1
+  lambda_graph: 0.1
+  lambda_codebook: 0.01
+  lambda_gate: 0.01

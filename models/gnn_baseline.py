@@ -69,7 +69,7 @@ class LateFusionGNN(nn.Module):
     def forward(
         self,
         node_features: Dict[str, List[torch.Tensor]],
-        edge_index: torch.Tensor,
+        edge_indices: Dict[str, torch.Tensor],
         creative_ids: torch.Tensor,
         audience_ids: torch.Tensor,
         placement_ids: torch.Tensor,
@@ -77,7 +77,7 @@ class LateFusionGNN(nn.Module):
         """
         Args:
             node_features: Dict node_type -> list of modality tensors.
-            edge_index: Graph edges (2, E).
+            edge_indices: Dict node_type -> within-type edge index (2, E).
             creative_ids: (B,) batch creative indices.
             audience_ids: (B,) batch audience indices.
             placement_ids: (B,) batch placement indices.
@@ -90,6 +90,7 @@ class LateFusionGNN(nn.Module):
 
         for ntype in self.node_types:
             feats = node_features[ntype]
+            ei = edge_indices.get(ntype)
             modality_embeds = []
 
             for m in range(self.n_modalities):
@@ -98,9 +99,10 @@ class LateFusionGNN(nn.Module):
                 else:
                     h = self.input_projs[ntype][m](feats[0])
 
-                # Apply independent GNN layers
-                for gnn_layer in self.gnn_layers[m]:
-                    h = F.relu(gnn_layer(h, edge_index))
+                # Apply independent GNN layers (only if within-type edges exist)
+                if ei is not None and ei.size(1) > 0:
+                    for gnn_layer in self.gnn_layers[m]:
+                        h = F.relu(gnn_layer(h, ei))
 
                 modality_embeds.append(h)
 

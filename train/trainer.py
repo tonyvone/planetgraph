@@ -126,17 +126,32 @@ class Trainer:
                 else:
                     self.node_features[ntype] = [x]
 
-        # Combine all edge indices into a single homogeneous edge index
-        # by offsetting node indices for the combined graph
-        edges = []
-        for edge_type in self.graph_data.edge_types:
-            ei = self.graph_data[edge_type].edge_index
-            if ei.size(1) > 0:
-                edges.append(ei)
-        if edges:
-            self.edge_index = torch.cat(edges, dim=1).to(self.device)
-        else:
-            self.edge_index = torch.zeros((2, 0), dtype=torch.long, device=self.device)
+        # Build per-node-type edge indices for within-type message passing
+        self.edge_indices = {}
+        for ntype in ["creative", "audience", "placement"]:
+            if ntype not in self.graph_data.node_types:
+                continue
+            n_nodes = self.graph_data[ntype].num_nodes
+            within_edges = []
+            for edge_type in self.graph_data.edge_types:
+                src_type, _, dst_type = edge_type
+                if src_type == ntype and dst_type == ntype:
+                    ei = self.graph_data[edge_type].edge_index
+                    if ei.size(1) > 0:
+                        within_edges.append(ei)
+            if within_edges:
+                self.edge_indices[ntype] = torch.cat(
+                    within_edges, dim=1
+                ).to(self.device)
+            else:
+                idx = torch.arange(n_nodes, dtype=torch.long)
+                self.edge_indices[ntype] = torch.stack([idx, idx]).to(self.device)
+
+        # Also keep a flat creative edge index for contrastive loss
+        self.creative_edge_index = self.edge_indices.get(
+            "creative",
+            torch.zeros((2, 0), dtype=torch.long, device=self.device),
+        )
 
     def _forward_batch(
         self, batch: Dict[str, torch.Tensor]
@@ -148,13 +163,13 @@ class Trainer:
 
         if self.model_type in ("mgfm",):
             preds, dsrs_out = self.model(
-                self.node_features, self.edge_index, c_ids, a_ids, p_ids
+                self.node_features, self.edge_indices, c_ids, a_ids, p_ids
             )
             return preds, dsrs_out
 
         elif self.model_type == "gnn_baseline":
             preds, _ = self.model(
-                self.node_features, self.edge_index, c_ids, a_ids, p_ids
+                self.node_features, self.edge_indices, c_ids, a_ids, p_ids
             )
             return preds, None
 
@@ -194,7 +209,7 @@ class Trainer:
                 dsrs_outputs=aux,
                 edg_module=edg_mod,
                 h_modalities=h_mod,
-                edge_index=self.edge_index,
+                edge_index=self.creative_edge_index,
             )
         elif self.model_type == "clip_baseline" and aux is not None:
             # CLIP returns its own contrastive loss as aux

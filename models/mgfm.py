@@ -178,24 +178,26 @@ class MGFM(nn.Module):
     def encode_nodes(
         self,
         node_features: Dict[str, List[torch.Tensor]],
-        edge_index: torch.Tensor,
-    ) -> Dict[str, torch.Tensor]:
+        edge_indices: Dict[str, torch.Tensor],
+    ) -> Tuple[Dict[str, torch.Tensor], Optional[Tuple]]:
         """Encode all node types through modality encoders, EDG, DSRS, and fusion.
 
         Args:
             node_features: Dict mapping node_type -> list of modality tensors.
-            edge_index: Combined graph edge index (2, E).
+            edge_indices: Dict mapping node_type -> within-type edge index (2, E).
 
         Returns:
             node_embeddings: Dict mapping node_type -> (N_type, d) fused embeddings.
             dsrs_outputs: Tuple of (assignments, reconstructions) if DSRS enabled.
         """
         all_embeddings = {}
-        all_assignments = []
-        all_reconstructions = []
+        # Store per-node-type DSRS outputs so alignment is within-type
+        per_type_assignments = []  # list of per-type assignment lists
+        per_type_reconstructions = []
 
         for ntype in self.node_types:
             feats = node_features[ntype]
+            ei = edge_indices.get(ntype)
 
             # Step 1: Modality encoding
             h_modalities = []
@@ -203,32 +205,31 @@ class MGFM(nn.Module):
                 if m < len(feats):
                     h_m = self.encoders[ntype][m](feats[m])
                 else:
-                    # Use first modality features for missing modalities
                     h_m = self.encoders[ntype][m](feats[0])
                 h_modalities.append(h_m)
 
             # Step 2: EDG (topology-aware cross-modal interaction)
-            if self.use_edg:
-                h_modalities = self.edg(h_modalities, edge_index)
+            if self.use_edg and ei is not None and ei.size(1) > 0:
+                h_modalities = self.edg(h_modalities, ei)
 
             # Step 3: DSRS (concept alignment)
             if self.use_dsrs:
                 assignments, reconstructions, _ = self.dsrs(h_modalities)
-                all_assignments.extend(assignments)
-                all_reconstructions.extend(reconstructions)
+                per_type_assignments.append(assignments)
+                per_type_reconstructions.append(reconstructions)
                 fused = self.fusion(reconstructions)
             else:
                 fused = self.fusion(h_modalities)
 
             all_embeddings[ntype] = fused
 
-        dsrs_out = (all_assignments, all_reconstructions) if self.use_dsrs else None
+        dsrs_out = (per_type_assignments, per_type_reconstructions) if self.use_dsrs else None
         return all_embeddings, dsrs_out
 
     def forward(
         self,
         node_features: Dict[str, List[torch.Tensor]],
-        edge_index: torch.Tensor,
+        edge_indices: Dict[str, torch.Tensor],
         creative_ids: torch.Tensor,
         audience_ids: torch.Tensor,
         placement_ids: torch.Tensor,
@@ -237,7 +238,7 @@ class MGFM(nn.Module):
 
         Args:
             node_features: Dict node_type -> list of modality feature tensors.
-            edge_index: Graph edges (2, E).
+            edge_indices: Dict node_type -> within-type edge index (2, E).
             creative_ids: (B,) indices of creatives in the batch.
             audience_ids: (B,) indices of audiences in the batch.
             placement_ids: (B,) indices of placements in the batch.
@@ -246,7 +247,7 @@ class MGFM(nn.Module):
             predictions: (B,) logit scores.
             dsrs_outputs: Optional DSRS outputs for loss computation.
         """
-        embeddings, dsrs_out = self.encode_nodes(node_features, edge_index)
+        embeddings, dsrs_out = self.encode_nodes(node_features, edge_indices)
 
         e_c = embeddings["creative"][creative_ids]
         e_a = embeddings["audience"][audience_ids]
@@ -258,8 +259,8 @@ class MGFM(nn.Module):
     def get_embeddings(
         self,
         node_features: Dict[str, List[torch.Tensor]],
-        edge_index: torch.Tensor,
+        edge_indices: Dict[str, torch.Tensor],
     ) -> Dict[str, torch.Tensor]:
         """Get fused node embeddings without ranking (for retrieval)."""
-        embeddings, _ = self.encode_nodes(node_features, edge_index)
+        embeddings, _ = self.encode_nodes(node_features, edge_indices)
         return embeddings

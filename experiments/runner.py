@@ -106,9 +106,10 @@ class ExperimentRunner:
             Results dict with training history and evaluation metrics.
         """
         t_start = time.time()
-        device = torch.device(
-            self.config.get("device", "cuda" if torch.cuda.is_available() else "cpu")
-        )
+        device_str = self.config.get("device", "auto")
+        if device_str == "auto":
+            device_str = "cuda" if torch.cuda.is_available() else "cpu"
+        device = torch.device(device_str)
         logger.info("Running experiment '%s' on %s", self.experiment_name, device)
 
         # --- Step 1: Data ---
