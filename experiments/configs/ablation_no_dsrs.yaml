@@ -1,0 +1,38 @@
+# Ablation: EDG only (no DSRS)
+name: edg_only
+
+seed: 42
+device: auto
+
+data:
+  dataset: synthetic
+  n_creatives: 1000
+  n_audiences: 5000
+  n_placements: 200
+  n_interactions: 50000
+  train_ratio: 0.7
+  val_ratio: 0.15
+  similarity_top_k: 10
+
+model:
+  type: mgfm
+  embed_dim: 256
+  n_layers: 3
+  n_experts: 4
+  n_concepts: 1024
+  temperature: 0.07
+  expert_hidden_dim: 512
+  use_edg: true
+  use_dsrs: false
+
+training:
+  epochs: 50
+  batch_size: 512
+  lr: 0.001
+  weight_decay: 0.0001
+  patience: 10
+  grad_clip: 1.0
+  lambda_align: 0.5
+  lambda_graph: 0.5
+  lambda_codebook: 0.1
+  lambda_gate: 0.01
